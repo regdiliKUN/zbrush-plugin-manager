@@ -118,8 +118,49 @@ def is_zbrush_root(d):
         os.path.isdir(os.path.join(d, "ZStartup")) or os.path.isdir(os.path.join(d, "ZData")))
 
 
+def _read_installpath(d):
+    """读用户目录里 installpath.txt 记录的安装路径（没有/读不出返回 ''）"""
+    try:
+        with open(os.path.join(d, "installpath.txt"), "rb") as f:
+            raw = f.read()
+    except OSError:
+        return ""
+    for enc in ("utf-8-sig", "utf-16", "mbcs"):
+        try:
+            return raw.decode(enc).strip().strip("\0").strip()
+        except Exception:
+            continue
+    return ""
+
+
+def _dir_mtime(d):
+    try:
+        return os.path.getmtime(d)
+    except OSError:
+        return 0
+
+
+def has_plugin_files(user_dir):
+    """用户目录里 ZStartup\\ZPlugs64 是否真的有插件（用来判断这个目录是不是真在用）"""
+    if not user_dir:
+        return False
+    folder = os.path.join(user_dir, "ZStartup", "ZPlugs64")
+    try:
+        for e in os.scandir(folder):
+            if e.is_file() and e.name.lower().endswith(PLUGIN_EXTS):
+                return True
+    except OSError:
+        return False
+    return False
+
+
 def maxon_user_dirs():
-    r"""%APPDATA%\Maxon 下的 ZBrush 用户目录：[(目录, installpath.txt 记录的安装路径或 '')]"""
+    r"""%APPDATA%\Maxon 下的 ZBrush 用户目录：[(目录, installpath.txt 记录的安装路径或 '')]
+
+    不再靠目录名里的版本号来认。2026.2 装到默认路径（C:\Program Files\Maxon ZBrush 2026）时，
+    用户目录会叫 "Maxon ZBrush 2026_<哈希>" —— 名字带空格，旧规则 ^z\w*?20\d\d 直接漏掉，
+    结果第三方插件一个都扫不到。改成看目录内容：有 installpath.txt 或 ZStartup 就算候选。
+    """
     base = os.path.join(os.environ.get("APPDATA", ""), "Maxon")
     res = []
     try:
@@ -127,32 +168,50 @@ def maxon_user_dirs():
     except OSError:
         return res
     for e in entries:
-        if not e.is_dir() or not re.match(r"^z\w*?20\d\d", e.name, re.I):
-            continue
-        ip = ""
         try:
-            with open(os.path.join(e.path, "installpath.txt"), "rb") as f:
-                raw = f.read()
-            for enc in ("utf-8-sig", "utf-16", "mbcs"):
-                try:
-                    ip = raw.decode(enc).strip().strip("\0").strip()
-                    break
-                except Exception:
-                    continue
+            if not e.is_dir():
+                continue
         except OSError:
-            pass
-        res.append((e.path, ip))
+            continue
+        low = e.name.lower()
+        if "zbrush" not in low and not low.startswith("zb"):
+            continue
+        if not (os.path.isfile(os.path.join(e.path, "installpath.txt"))
+                or os.path.isdir(os.path.join(e.path, "ZStartup"))):
+            continue
+        res.append((e.path, _read_installpath(e.path)))
     return res
 
 
-def find_user_dir(root, year):
-    r"""2026.1+：找到与安装目录对应的 %APPDATA%\Maxon\ZBrushXXXX_<哈希> 用户目录"""
-    # 只认 installpath.txt 精确对应的目录。安装目录改名/移动后 ZBrush 会新建一个用户目录，
-    # 旧目录不再被读取，不能拿来猜（实测 Zbrush2026_xxx 指向已不存在的旧路径）。
+def find_user_dir(root, year=None):
+    r"""2026.1+：找到与安装目录对应的 %APPDATA%\Maxon\<安装目录名>_<哈希> 用户目录
+
+    三步，从最可靠到兜底：
+    1. installpath.txt 记录的安装路径与当前安装目录一致（最准；安装目录改名/移动后 ZBrush 会新建一个）
+    2. 目录名 = 安装目录名 + "_" + 哈希（2026.1 起实测就是这个规则，installpath.txt 缺失也能认）
+    3. installpath.txt 全空，但只有一个候选里真的装了插件 → 用它
+    """
     root_n = os.path.normcase(os.path.normpath(root))
-    for d, ip in maxon_user_dirs():
+    dirs = maxon_user_dirs()
+    for d, ip in dirs:
         if ip and os.path.normcase(os.path.normpath(ip)) == root_n:
             return d
+
+    base = os.path.basename(root_n).lower()
+    same = []
+    for d, ip in dirs:
+        n = os.path.basename(d).lower()
+        if n == base or n.startswith(base + "_"):
+            same.append((d, ip))
+    # installpath.txt 明确指向别处的，说明那是另一份安装的目录，排除
+    same = [(d, ip) for d, ip in same
+            if not ip or os.path.normcase(os.path.normpath(ip)) == root_n]
+    if same:
+        return max(same, key=lambda x: _dir_mtime(x[0]))[0]
+
+    loose = [d for d, ip in dirs if not ip and has_plugin_files(d)]
+    if len(loose) == 1:
+        return loose[0]
     return None
 
 
@@ -391,21 +450,30 @@ class Install:
         self.year, self.version = version_of(self.root)
         self.locations = []
         self.user_base = None
+        self.warn = ""          # "user_dir" = 2026.1+ 但没找到用户目录（第三方插件都看不见）
+        ud = find_user_dir(self.root, self.year)
+        if ud:
+            self.user_base = ud
+
         if not os.path.isdir(os.path.join(self.root, "ZStartup")) and \
                 os.path.isdir(os.path.join(self.root, "ZData")):
-            # 2026.1+：第三方插件装到 %APPDATA%\Maxon\ZBrushXXXX_<哈希>\ZStartup\ZPlugs64（官方推荐），
+            # 2026.1+：第三方插件装到 %APPDATA%\Maxon\<安装目录名>_<哈希>\ZStartup\ZPlugs64（官方推荐），
             # 自带插件在安装目录 ZData\ZPlugs64。第一个位置是安装插件时的默认目标。
-            ud = find_user_dir(self.root, self.year)
-            if ud:
-                self.user_base = ud
-                self.locations.append(Location("用户目录 (AppData)", ud, "ZPlugs64"))
+            if self.user_base:
+                self.locations.append(Location("用户目录 (AppData)", self.user_base, "ZPlugs64"))
+            else:
+                self.warn = "user_dir"
             self.locations.append(Location("安装目录 ZData", self.root, "ZPlugs64", startup="ZData"))
             return
         for sub in ("ZPlugs64", "ZPlugs"):
             if os.path.isdir(os.path.join(self.root, "ZStartup", sub)) or sub == "ZPlugs64":
                 self.locations.append(Location("安装目录" + ("" if sub == "ZPlugs64" else " (32位 ZPlugs)"),
                                                self.root, sub))
-        if self.year:
+        # 2026 起第三方插件只在用户目录里。有的 2026.x 安装目录又带回了 ZStartup，
+        # 走上面的旧版分支就会把用户目录整个漏掉 —— 这里补上，否则插件全看不见。
+        if self.year and self.year >= 2026 and has_plugin_files(self.user_base):
+            self.locations.append(Location("用户目录 (AppData)", self.user_base, "ZPlugs64"))
+        elif self.year:
             ub = os.path.join(os.environ.get("PUBLIC", r"C:\Users\Public"), "Documents", f"ZBrushData{self.year}")
             if os.path.isdir(ub):
                 self.user_base = ub

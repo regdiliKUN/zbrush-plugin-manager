@@ -32,10 +32,25 @@
 |---|---|
 | 安装目录 | `<ZBrush>\ZStartup\ZPlugs64`（以及老版本的 `ZPlugs`） |
 | 公共文档 | `C:\Users\Public\Documents\ZBrushDataXXXX\ZStartup\ZPlugs64` |
-| 用户目录（2026.1+） | `%APPDATA%\Maxon\ZBrushXXXX_<哈希>\ZStartup\ZPlugs64`，新装插件默认放这里 |
+| 用户目录（2026.1+） | `%APPDATA%\Maxon\<安装目录名>_<哈希>\ZStartup\ZPlugs64`，新装插件默认放这里 |
 | 安装目录（2026.1+） | `<ZBrush>\ZData\ZPlugs64`（自带插件） |
 
 所有改动都在重启 ZBrush 后生效。ZBrush 装在 `C:\Program Files` 下时需要管理员权限，程序会提示以管理员身份重启。
+
+### 2026.2 装完插件却一个都不显示？
+
+2026.1 起第三方插件只从用户目录加载，而用户目录名是**安装目录名 + 哈希**：
+
+- 装到 `D:\zb2026.1` → `%APPDATA%\Maxon\zb2026.1_098AF07D`
+- 装到默认的 `C:\Program Files\Maxon ZBrush 2026` → `%APPDATA%\Maxon\Maxon ZBrush 2026_<哈希>`（**带空格**）
+
+v2.2 及更早版本按目录名里的版本号认目录，遇到带空格的名字会整个漏掉，于是插件列表是空的。v2.3 改成按内容识别（`installpath.txt` / `ZStartup`），并在 `installpath.txt` 缺失时按「安装目录名 + 下划线」兜底。
+
+还是看不到的话，把安装目录传给诊断脚本，把输出贴到 issue 里：
+
+```powershell
+python tools/diagnose.py "D:\你的\ZBrush 目录"
+```
 
 ## 快捷键
 

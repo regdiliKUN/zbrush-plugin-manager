@@ -37,7 +37,7 @@ from webview.dom import DOMEventHandler
 
 import zbpm_core as core
 
-APP_VER = "2.2"
+APP_VER = "2.3"
 TITLE = f"ZBrush 插件管理器"
 
 
@@ -322,7 +322,8 @@ class Api:
                          "count": sum(1 for p in plist if p.loc is l)})
         return {"install": {"root": inst.root, "version": inst.version, "year": inst.year,
                             "exe": os.path.join(inst.root, "ZBrush.exe"),
-                            "user_base": inst.user_base},
+                            "user_base": inst.user_base, "warn": inst.warn,
+                            "appdata": os.path.join(os.environ.get("APPDATA", ""), "Maxon")},
                 "locations": locs, "plugins": out}
 
     def plugin_detail(self, pid):
