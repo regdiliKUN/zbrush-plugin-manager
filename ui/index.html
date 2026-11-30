@@ -388,7 +388,7 @@ async function removeInstall(root){
 async function browseInstall(){
   const r = await api('browse_install');
   if(r.cancel) return;
-  if(!r.added.length) return toast('warn','这个目录里没有找到 ZBrush（需要包含 ZBrush.exe 和 ZStartup）','r');
+  if(!r.added.length) return toast('warn','这个目录里没有找到 ZBrush（需要包含 ZBrush.exe 和 ZStartup 或 ZData）','r');
   await afterAdd(r.added);
 }
 async function afterAdd(added){

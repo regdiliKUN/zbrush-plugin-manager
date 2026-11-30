@@ -148,7 +148,7 @@ const I18N = (() => {
     '从列表移除？': 'Remove from list?',
     '只会把它从左侧列表里去掉，': 'This only removes it from the list on the left. It ',
     '任何文件。': ' any files.',
-    '这个目录里没有找到 ZBrush（需要包含 ZBrush.exe 和 ZStartup）': 'No ZBrush found in this folder (it needs ZBrush.exe and ZStartup)',
+    '这个目录里没有找到 ZBrush（需要包含 ZBrush.exe 和 ZStartup 或 ZData）': 'No ZBrush found in this folder (it needs ZBrush.exe plus ZStartup or ZData)',
     '请先添加一个 ZBrush，再拖入插件': 'Add a ZBrush first, then drop plugins',
     '确定': 'OK',
     // keyboard shortcuts dialog

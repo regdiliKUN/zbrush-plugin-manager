@@ -32,6 +32,8 @@
 |---|---|
 | 安装目录 | `<ZBrush>\ZStartup\ZPlugs64`（以及老版本的 `ZPlugs`） |
 | 公共文档 | `C:\Users\Public\Documents\ZBrushDataXXXX\ZStartup\ZPlugs64` |
+| 用户目录（2026.1+） | `%APPDATA%\Maxon\ZBrushXXXX_<哈希>\ZStartup\ZPlugs64`，新装插件默认放这里 |
+| 安装目录（2026.1+） | `<ZBrush>\ZData\ZPlugs64`（自带插件） |
 
 所有改动都在重启 ZBrush 后生效。ZBrush 装在 `C:\Program Files` 下时需要管理员权限，程序会提示以管理员身份重启。
 

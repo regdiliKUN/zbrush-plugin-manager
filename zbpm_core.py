@@ -35,6 +35,8 @@ OFFICIAL = {
     "usd_format", "uvmaster", "zapplink", "zbenchmark", "zbridge", "zbrushtophotoshop",
     "zcameras", "zcolor", "zmeshmend", "zhomepage", "goz", "ztree", "maskbyfeature",
     "spotlightprojection", "zplugin_help", "nanomesh", "zmodeler",
+    # 2026 新增自带
+    "hotkeydrawsize", "interactivelight", "quickskecth", "quicksketch", "textviewer",
 }
 
 
@@ -111,7 +113,47 @@ def exe_version(path):
 
 
 def is_zbrush_root(d):
-    return os.path.isfile(os.path.join(d, "ZBrush.exe")) and os.path.isdir(os.path.join(d, "ZStartup"))
+    # 2026.1 起安装目录不再有 ZStartup，自带插件改放 ZData\ZPlugs64
+    return os.path.isfile(os.path.join(d, "ZBrush.exe")) and (
+        os.path.isdir(os.path.join(d, "ZStartup")) or os.path.isdir(os.path.join(d, "ZData")))
+
+
+def maxon_user_dirs():
+    r"""%APPDATA%\Maxon 下的 ZBrush 用户目录：[(目录, installpath.txt 记录的安装路径或 '')]"""
+    base = os.path.join(os.environ.get("APPDATA", ""), "Maxon")
+    res = []
+    try:
+        entries = list(os.scandir(base))
+    except OSError:
+        return res
+    for e in entries:
+        if not e.is_dir() or not re.match(r"^z\w*?20\d\d", e.name, re.I):
+            continue
+        ip = ""
+        try:
+            with open(os.path.join(e.path, "installpath.txt"), "rb") as f:
+                raw = f.read()
+            for enc in ("utf-8-sig", "utf-16", "mbcs"):
+                try:
+                    ip = raw.decode(enc).strip().strip("\0").strip()
+                    break
+                except Exception:
+                    continue
+        except OSError:
+            pass
+        res.append((e.path, ip))
+    return res
+
+
+def find_user_dir(root, year):
+    r"""2026.1+：找到与安装目录对应的 %APPDATA%\Maxon\ZBrushXXXX_<哈希> 用户目录"""
+    # 只认 installpath.txt 精确对应的目录。安装目录改名/移动后 ZBrush 会新建一个用户目录，
+    # 旧目录不再被读取，不能拿来猜（实测 Zbrush2026_xxx 指向已不存在的旧路径）。
+    root_n = os.path.normcase(os.path.normpath(root))
+    for d, ip in maxon_user_dirs():
+        if ip and os.path.normcase(os.path.normpath(ip)) == root_n:
+            return d
+    return None
 
 
 def find_roots(path):
@@ -214,6 +256,7 @@ def auto_discover():
                 if f.lower().endswith(".lnk") and "zbrush" in f.lower():
                     lnks.append(os.path.join(dp, f))
     cands += [t for t in resolve_lnk(lnks).values() if t]
+    cands += [ip for _, ip in maxon_user_dirs() if ip]   # 2026.1+ 用户目录里记录的安装路径
     for pf in (os.environ.get("ProgramFiles", r"C:\Program Files"),):
         for sub in ("Maxon", "Pixologic", ""):
             d = os.path.join(pf, sub) if sub else pf
@@ -267,11 +310,11 @@ def is_admin():
 
 # ---------------------------------------------------------------- 数据模型
 class Location:
-    def __init__(self, label, base, sub):
+    def __init__(self, label, base, sub, startup="ZStartup"):
         self.label = label             # 显示名
-        self.base = base               # ZStartup 的父目录
+        self.base = base               # ZStartup（或 2026.1+ 安装目录的 ZData）的父目录
         self.sub = sub                 # ZPlugs64 / ZPlugs
-        self.enabled_dir = os.path.join(base, "ZStartup", sub)
+        self.enabled_dir = os.path.join(base, startup, sub)
         self.disabled_dir = os.path.join(base, DISABLED_DIRNAME, sub)
 
 
@@ -347,11 +390,21 @@ class Install:
         self.root = os.path.normpath(root)
         self.year, self.version = version_of(self.root)
         self.locations = []
+        self.user_base = None
+        if not os.path.isdir(os.path.join(self.root, "ZStartup")) and \
+                os.path.isdir(os.path.join(self.root, "ZData")):
+            # 2026.1+：第三方插件装到 %APPDATA%\Maxon\ZBrushXXXX_<哈希>\ZStartup\ZPlugs64（官方推荐），
+            # 自带插件在安装目录 ZData\ZPlugs64。第一个位置是安装插件时的默认目标。
+            ud = find_user_dir(self.root, self.year)
+            if ud:
+                self.user_base = ud
+                self.locations.append(Location("用户目录 (AppData)", ud, "ZPlugs64"))
+            self.locations.append(Location("安装目录 ZData", self.root, "ZPlugs64", startup="ZData"))
+            return
         for sub in ("ZPlugs64", "ZPlugs"):
             if os.path.isdir(os.path.join(self.root, "ZStartup", sub)) or sub == "ZPlugs64":
                 self.locations.append(Location("安装目录" + ("" if sub == "ZPlugs64" else " (32位 ZPlugs)"),
                                                self.root, sub))
-        self.user_base = None
         if self.year:
             ub = os.path.join(os.environ.get("PUBLIC", r"C:\Users\Public"), "Documents", f"ZBrushData{self.year}")
             if os.path.isdir(ub):
