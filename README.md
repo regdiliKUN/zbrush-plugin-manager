@@ -10,6 +10,9 @@
 
 > **English:** Drop a ZBrush folder, ZBrush.exe or desktop shortcut into the window to see all its plugins, then enable, disable, install or remove them in one click. Works with ZBrush 2018–2025+, several versions at once. Click **EN** at the bottom left to switch the interface to English.
 
+<!-- GIF 占位 / GIF placeholder：录好后放到 docs/demo.gif，删掉下一行首尾的注释符号即可显示 -->
+<!-- <p align="center"><img src="docs/demo.gif" width="720" alt="demo"></p> -->
+
 > 觉得好用的话，点个 ⭐ Star 支持一下 · If you find it useful, please give it a ⭐ Star!
 
 ## 功能
